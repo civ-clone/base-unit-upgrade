@@ -11,6 +11,7 @@ import Player from '@civ-clone/core-player/Player';
 import Unit from '@civ-clone/core-unit/Unit';
 import { UpgradeCause } from './UpgradeCause';
 import Upgraded from './Rules/Upgraded';
+import { inPass } from './upgradePass';
 import {
   TransportRegistry,
   instance as transportRegistryInstance,
@@ -103,7 +104,7 @@ export const upgradeUnit = (
 
   changeType(unit, Target, { transportRegistry, transportRuleRegistry });
 
-  ruleRegistry.process(Upgraded, unit, From, cause);
+  inPass(() => ruleRegistry.process(Upgraded, unit, From, cause));
 
   return [unit, From, Target];
 };

@@ -8,6 +8,7 @@ import { UpgradeCause, matchesCause, wonderCause } from '../lib/UpgradeCause';
 import upgradeUnits, { upgradeUnit } from '../lib/upgradeUnits';
 import Effect from '@civ-clone/core-rule/Effect';
 import Engine from '@civ-clone/core-engine/Engine';
+import Low from '@civ-clone/core-rule/Priorities/Low';
 import Player from '@civ-clone/core-player/Player';
 import RuleRegistry from '@civ-clone/core-rule/RuleRegistry';
 import Tile from '@civ-clone/core-world/Tile';
@@ -240,5 +241,270 @@ describe('registerUpgradedEmit', (): void => {
 
     expect(events.length).to.equal(1);
     expect(told).to.deep.equal([false]);
+  });
+
+  it('should count an emit rule from `upgradedRules` as the emitter, and announce an upgrade once either way (#3)', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      first = unitOf(Row3),
+      second = unitOf(Row3);
+
+    // A set using 0.1's default, then an add-on asking for the emitter: no second rule.
+    ruleRegistry.register(...upgradedRules('test:set', { engine }));
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(
+      ruleRegistry.get(Upgraded).map((rule: Upgraded) => rule.id())
+    ).to.deep.equal(['test:set/emit']);
+
+    upgradeUnit(first, Row6, undefined, { ruleRegistry });
+
+    // The other way round: the add-on first, then the set's default. Both rules are there, and one event goes.
+    const addOnFirst = new RuleRegistry();
+
+    expect(registerUpgradedEmit(addOnFirst, engine)).to.true;
+    addOnFirst.register(...upgradedRules('test:set', { engine }));
+    expect(addOnFirst.get(Upgraded).length).to.equal(2);
+
+    upgradeUnit(second, Row6, wonderCause(Workshop), {
+      ruleRegistry: addOnFirst,
+    });
+
+    expect(events).to.deep.equal([
+      [first, Row3, Row6],
+      [second, Row3, Row6, wonderCause(Workshop)],
+    ]);
+  });
+
+  it('should announce a unit upgraded twice in a row twice, and one upgraded inside another', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      unit = unitOf(Row3),
+      inner = unitOf(Row3);
+
+    registerUpgradedEmit(ruleRegistry, engine);
+    ruleRegistry.register(...upgradedRules('test:set', { engine }));
+    // An `Upgraded` rule that upgrades another unit while the first's rules run.
+    ruleRegistry.register(
+      new Upgraded(
+        'test:chain',
+        new Effect((upgraded: Unit): void => {
+          if (upgraded === unit && inner.sourceClass() === Row3) {
+            upgradeUnit(inner, Row6, undefined, { ruleRegistry });
+          }
+        })
+      )
+    );
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+    upgradeUnit(unit, Row7, undefined, { ruleRegistry });
+
+    // Each `upgradeUnit` announces its unit when its own rules are done: the inner one finishes first.
+    expect(
+      events.map(([upgraded, ...types]) => [upgraded === unit, ...types])
+    ).to.deep.equal([
+      [false, Row3, Row6],
+      [true, Row3, Row6],
+      [true, Row6, Row7],
+    ]);
+  });
+
+  it("should leave a rule set's own rule with the id alone, rather than fail as a duplicate (#4)", (): void => {
+    const { engine, ruleRegistry } = setUp(),
+      own = new Upgraded(UPGRADED_EMIT_RULE, new Effect((): void => {}));
+
+    ruleRegistry.register(own);
+
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(ruleRegistry.get(Upgraded)).to.deep.equal([own]);
+  });
+
+  it('should register a new emitter once the old one is unregistered, and none while one replaced by its id is there', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      unit = unitOf(Row3);
+
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.true;
+
+    const [emitter] = ruleRegistry.get(Upgraded);
+
+    // A set that drops its rules and asks again isn't left silent.
+    ruleRegistry.unregister(emitter);
+    expect(registerUpgradedEmit(ruleRegistry, engine, 'test:other')).to.true;
+    expect(
+      ruleRegistry.get(Upgraded).map((rule: Upgraded) => rule.id())
+    ).to.deep.equal(['test:other']);
+
+    // One replaced by the id it was given still counts, whichever id the next caller asks for.
+    ruleRegistry.replace(
+      'test:other',
+      new Upgraded('test:other', new Effect((): void => {}))
+    );
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(ruleRegistry.get(Upgraded).length).to.equal(1);
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+
+    expect(events).to.deep.equal([]);
+  });
+
+  it('should announce a unit after every `Upgraded` rule has run, whatever their priorities', (): void => {
+    const { engine, isVeteran, ruleRegistry, unitImprovementRegistry, unitOf } =
+        setUp(),
+      unit = unitOf(Row3),
+      told: boolean[] = [];
+
+    unitImprovementRegistry.register(new Veteran(unit));
+    engine.on('unit:upgraded', (upgraded: Unit): void => {
+      told.push(isVeteran(upgraded));
+    });
+
+    // The set's emit rule at the default priority, ahead of a rule at `Low` that takes veteran status away.
+    ruleRegistry.register(
+      ...upgradedRules('test:set', { engine }),
+      new Upgraded(
+        'test:late',
+        new Low(),
+        new Effect((upgraded: Unit): void =>
+          unitImprovementRegistry.unregister(
+            ...unitImprovementRegistry.getByUnit(upgraded)
+          )
+        )
+      )
+    );
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+
+    expect(told).to.deep.equal([false]);
+  });
+
+  it('should announce each unit whose `Upgraded` rules run inside another upgrade, directly or through `upgradeUnit`', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      unit = unitOf(Row3),
+      inner = unitOf(Row3);
+
+    registerUpgradedEmit(ruleRegistry, engine);
+    // A rule that runs the `Upgraded` rules for another unit directly, while the first's run.
+    ruleRegistry.register(
+      new Upgraded(
+        'test:direct',
+        new Effect((upgraded: Unit): void => {
+          if (upgraded === unit) {
+            ruleRegistry.process(Upgraded, inner, Row3, undefined);
+          }
+        })
+      )
+    );
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+
+    expect(
+      events.map(([upgraded, ...types]) => [upgraded === unit, ...types])
+    ).to.deep.equal([
+      [false, Row3, Row3],
+      [true, Row3, Row6],
+    ]);
+  });
+
+  it('should tell every engine with an emitter, once each', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      other = new Engine(),
+      heard: unknown[][] = [],
+      unit = unitOf(Row3);
+
+    other.on('unit:upgraded', (...args: unknown[]) => heard.push(args));
+    ruleRegistry.register(
+      ...upgradedRules('test:set', { engine }),
+      ...upgradedRules('test:mirror', { engine: other })
+    );
+    registerUpgradedEmit(ruleRegistry, engine);
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+
+    expect(events).to.deep.equal([[unit, Row3, Row6]]);
+    expect(heard).to.deep.equal([[unit, Row3, Row6]]);
+  });
+
+  it("should announce as Civ2's Leonardo's Workshop has: one event per unit, in registry order, after veteran status goes", (): void => {
+    const {
+        engine,
+        events,
+        isVeteran,
+        player,
+        ruleRegistry,
+        unitImprovementRegistry,
+        unitOf,
+        unitRegistry,
+      } = setUp(),
+      units = [unitOf(Row3), unitOf(Row3), unitOf(Row3)],
+      told: boolean[] = [],
+      cause = wonderCause(Workshop);
+
+    unitImprovementRegistry.register(
+      new Veteran(units[0]),
+      new Veteran(units[2])
+    );
+    engine.on('unit:upgraded', (upgraded: Unit): void => {
+      told.push(isVeteran(upgraded));
+    });
+
+    // civ2-wonder's registration: its own lose-improvements for the Wonder only, and the shared emitter.
+    ruleRegistry.register(
+      ...upgradedRules('civ2-wonder:unit/upgraded', {
+        loses: [Veteran],
+        cause: { kind: 'wonder', Wonder: Workshop },
+        emit: false,
+        unitImprovementRegistry,
+      })
+    );
+    registerUpgradedEmit(
+      ruleRegistry,
+      engine,
+      'civ2-wonder:unit/upgraded/emit'
+    );
+
+    known.set(player, new Set([Advance29]));
+    upgradeUnits(player, { ...options, ruleRegistry, unitRegistry, cause });
+
+    expect(events).to.deep.equal(
+      units.map((unit) => [unit, Row3, Row6, cause])
+    );
+    expect(told).to.deep.equal([false, false, false]);
+  });
+
+  it('should leave a unit upgraded but unannounced when a rule throws, and tell the rest when a listener throws', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      broken = new RuleRegistry(),
+      unit = unitOf(Row3);
+
+    registerUpgradedEmit(broken, engine);
+    broken.register(
+      new Upgraded(
+        new Effect((): void => {
+          throw new Error('rule');
+        })
+      )
+    );
+
+    expect(() =>
+      upgradeUnit(unit, Row6, undefined, { ruleRegistry: broken })
+    ).to.throw('rule');
+    expect(unit).to.be.instanceOf(Row6);
+    expect(events).to.deep.equal([]);
+
+    // Two engines' emitters in one pass: the first engine's listener throws, and the second still hears.
+    const other = new Engine(),
+      heard: unknown[][] = [],
+      next = unitOf(Row3);
+
+    engine.on('unit:upgraded', (): void => {
+      throw new Error('listener');
+    });
+    other.on('unit:upgraded', (...args: unknown[]) => heard.push(args));
+    ruleRegistry.register(
+      ...upgradedRules('test:set', { engine }),
+      ...upgradedRules('test:mirror', { engine: other })
+    );
+
+    expect(() => upgradeUnit(next, Row6, undefined, { ruleRegistry })).to.throw(
+      'listener'
+    );
+    expect(heard).to.deep.equal([[next, Row3, Row6]]);
   });
 });
