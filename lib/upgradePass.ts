@@ -1,22 +1,86 @@
-// The upgrades `upgradeUnit` is running the `Upgraded` rules for, innermost last, so that an emitter can tell whether
-//  another has already announced this one (base-unit-upgrade#3). Internal: not part of the package's API.
+import { Engine } from '@civ-clone/core-engine/Engine';
+import Unit from '@civ-clone/core-unit/Unit';
+import { UpgradeCause } from './UpgradeCause';
 
-/** One upgrade's run of the `Upgraded` rules. */
-export type UpgradePass = object;
+// The upgrades `upgradeUnit` is running the `Upgraded` rules for, innermost last, each with the announcements its
+//  emit rules asked for. They are sent once the rules have all run, so a client hears of each unit as every rule left
+//  it, and once for each engine, however many emit rules asked (base-unit-upgrade#3). Internal: not part of the
+//  package's API.
 
-const passes: UpgradePass[] = [];
+type Announcement = [
+  engine: Engine,
+  unit: Unit,
+  from: typeof Unit,
+  to: typeof Unit,
+  cause: UpgradeCause | undefined
+];
 
-/** Runs `run` as a pass of its own, and returns what it returns. */
+const passes: Announcement[][] = [];
+
+/** Emits `unit:upgraded`: `(unit, from, to, cause)`, or `(unit, from, to)` when there is no cause, as 0.1 did. */
+export const emitNow = (
+  engine: Engine,
+  unit: Unit,
+  from: typeof Unit,
+  to: typeof Unit,
+  cause?: UpgradeCause
+): void => {
+  if (cause === undefined) {
+    engine.emit('unit:upgraded', unit, from, to);
+
+    return;
+  }
+
+  engine.emit('unit:upgraded', unit, from, to, cause);
+};
+
+/**
+ * Asks for `unit:upgraded` to be emitted when the current pass ends. Returns `false` outside `upgradeUnit`, where the
+ *  caller emits at once. The same unit, types and engine asked for twice in a pass are announced once.
+ */
+export const announce = (
+  engine: Engine,
+  unit: Unit,
+  from: typeof Unit,
+  to: typeof Unit,
+  cause?: UpgradeCause
+): boolean => {
+  const pass = passes[passes.length - 1];
+
+  if (pass === undefined) {
+    return false;
+  }
+
+  if (
+    !pass.some(
+      ([asked, upgraded, was, is]): boolean =>
+        asked === engine && upgraded === unit && was === from && is === to
+    )
+  ) {
+    pass.push([engine, unit, from, to, cause]);
+  }
+
+  return true;
+};
+
+/**
+ * Runs `run` as a pass of its own, then sends what its emit rules asked for, in the order they asked. Nothing is sent
+ *  if `run` throws.
+ */
 export const inPass = <T>(run: () => T): T => {
-  passes.push({});
+  const pass: Announcement[] = [];
+
+  passes.push(pass);
+
+  let result: T;
 
   try {
-    return run();
+    result = run();
   } finally {
     passes.pop();
   }
-};
 
-/** The pass the `Upgraded` rules are running in, or `undefined` outside `upgradeUnit`. */
-export const currentPass = (): UpgradePass | undefined =>
-  passes[passes.length - 1];
+  pass.forEach((announcement) => emitNow(...announcement));
+
+  return result;
+};

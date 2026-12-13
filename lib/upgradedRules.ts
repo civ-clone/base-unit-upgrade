@@ -22,18 +22,16 @@ import Low from '@civ-clone/core-rule/Priorities/Low';
 import Unit from '@civ-clone/core-unit/Unit';
 import UnitImprovement from '@civ-clone/core-unit-improvement/UnitImprovement';
 import Upgraded from './Rules/Upgraded';
-import { UpgradePass, currentPass } from './upgradePass';
+import { announce, emitNow } from './upgradePass';
 
 /** The id `registerUpgradedEmit` gives the one rule that emits `unit:upgraded`, unless it's given another. */
 export const UPGRADED_EMIT_RULE = 'base-unit-upgrade:unit/upgraded/emit';
 
 // The emit rules made here, by `registerUpgradedEmit` or `upgradedRules`, so the helper can tell whether a registry
-//  has one, whatever its id; the registries the helper has seen an emitter in, so that one replaced later, by its id or
-//  by an unnamed rule, still counts (#5); and the upgrades already announced, so that two emitters in one registry
-//  announce an upgrade once (#3).
+//  has one, whatever its id, and the id the helper gave each registry's, so that a rule that has replaced it by that id
+//  (`RuleRegistry#replace`) still counts as the emitter.
 const emitters = new WeakSet<Upgraded>(),
-  hasEmitter = new WeakSet<RuleRegistry>(),
-  announced = new WeakSet<UpgradePass>();
+  emitterIds = new WeakMap<RuleRegistry, string>();
 
 /** An effect: takes the unit's unit improvements of any of `Improvements` away. */
 export const loseImprovements =
@@ -55,59 +53,49 @@ export const loseImprovements =
 
 /**
  * An effect: emits `unit:upgraded` with the unit, its old type, its new type and, when there is one, the upgrade's
- *  cause. Within one `upgradeUnit`, only the first such effect to run emits, so a registry with more than one (a set's
- *  `upgradedRules` emit as well as `registerUpgradedEmit`'s) still announces each upgrade once.
+ *  cause. Within `upgradeUnit` it is sent once the `Upgraded` rules have all run, so a client hears of the unit as
+ *  every rule left it, and once for each engine, however many of these effects ask (#3). Outside it, it is sent at
+ *  once.
  */
 export const emitUpgraded =
   (engine: Engine) =>
   (unit: Unit, from: typeof Unit, cause?: UpgradeCause): void => {
-    const pass = currentPass();
+    const to = unit.sourceClass<typeof Unit>();
 
-    if (pass !== undefined) {
-      if (announced.has(pass)) {
-        return;
-      }
-
-      announced.add(pass);
+    if (!announce(engine, unit, from, to, cause)) {
+      emitNow(engine, unit, from, to, cause);
     }
-
-    if (cause === undefined) {
-      engine.emit('unit:upgraded', unit, from, unit.sourceClass());
-
-      return;
-    }
-
-    engine.emit('unit:upgraded', unit, from, unit.sourceClass(), cause);
   };
 
 /**
  * Registers the one `Upgraded` rule that emits `unit:upgraded`, as `id` (default `UPGRADED_EMIT_RULE`), so that a rule
- *  set and an add-on that both upgrade units can each ask for it and a unit is announced once. It doesn't register one
- *  when `ruleRegistry` has had one before: one this registered, under any id, even if it has since been replaced (by
- *  its id, or by a rule with none) or disabled; one from `upgradedRules`; or any rule with the id `id`, which the
- *  registry would refuse as a duplicate and which is taken to be the set's own. A rule set passes an id of its own to
- *  keep its rules under its own prefix. It runs at `Low` priority, after the `Upgraded` rules that change the unit (at
- *  the default priority), so a client hears of the unit as they leave it. Returns whether it registered the rule.
+ *  set and an add-on that both upgrade units can each ask for it and a unit is announced once. It registers none when
+ *  `ruleRegistry` has an emitter now: one this registered, under any id; a rule that has replaced it by its id; one
+ *  from `upgradedRules`; or any rule with the id `id`, which the registry would refuse as a duplicate and which is
+ *  taken to be the set's own. A registry whose emitter was unregistered gets a new one. To silence it, replace it by
+ *  its id or disable it. A rule set passes an id of its own to keep its rules under its own prefix. It runs at `Low`
+ *  priority. Returns whether it registered the rule.
  */
 export const registerUpgradedEmit = (
   ruleRegistry: RuleRegistry = ruleRegistryInstance,
   engine: Engine = engineInstance,
   id: string = UPGRADED_EMIT_RULE
 ): boolean => {
+  const registeredId = emitterIds.get(ruleRegistry);
+
   if (
-    hasEmitter.has(ruleRegistry) ||
     ruleRegistry.getById(id) !== null ||
+    (registeredId !== undefined &&
+      ruleRegistry.getById(registeredId) !== null) ||
     ruleRegistry.entries().some((rule): boolean => emitters.has(rule))
   ) {
-    hasEmitter.add(ruleRegistry);
-
     return false;
   }
 
   const rule = new Upgraded(id, new Low(), new Effect(emitUpgraded(engine)));
 
   emitters.add(rule);
-  hasEmitter.add(ruleRegistry);
+  emitterIds.set(ruleRegistry, id);
   ruleRegistry.register(rule);
 
   return true;
@@ -136,7 +124,7 @@ export interface UpgradedRulesOptions {
   /**
    * Whether to include `<prefix>/emit`, as base-unit-upgrade 0.1 always did. Pass `false` and call
    *  `registerUpgradedEmit` instead, which keeps the rules to one emitter. Either way a unit is announced once per
-   *  upgrade: `registerUpgradedEmit` counts this rule as the emitter, and two emitters in one upgrade emit once.
+   *  `upgradeUnit`: `registerUpgradedEmit` counts this rule as the emitter, and two emitters in one upgrade emit once.
    */
   emit?: boolean;
   engine?: Engine;

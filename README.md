@@ -119,11 +119,14 @@ with `(unit, from, to, cause)`, or `(unit, from, to)` when there is no cause, on
 The original tells a human player once per old type in each run; a client can group the events the same way. Pass
 `emit: false` to `upgradedRules` when using it.
 
-It registers nothing when the registry has had an emitter before: one it registered, even if that has since been
-replaced (by its id or by a rule with none) or disabled; `upgradedRules`' own `<prefix>/emit`; or any rule with the id
-asked for, which is taken to be the set's own. Should a registry still end up with two of these emit rules, say an
-add-on's and a set's 0.1-style `<prefix>/emit`, each upgrade through `upgradeUnit` is announced once, by the first to
-run.
+It registers nothing when the registry has an emitter now: one it registered, or a rule that has replaced it by its
+id; `upgradedRules`' own `<prefix>/emit`; or any rule with the id asked for, which is taken to be the set's own. A
+registry whose emitter was unregistered gets a new one, so to silence it, replace it by its id or disable it.
+
+Within `upgradeUnit`, the emit rules don't send the event themselves: it goes once all the `Upgraded` rules for the
+unit have run, so a client hears of the unit as every rule left it. It goes once per unit and engine, however many emit
+rules asked (an add-on's and a set's 0.1-style `<prefix>/emit`, say), and a unit whose rules run inside another's
+upgrade is announced too. Outside `upgradeUnit`, an emit rule sends it at once, as 0.1 did.
 
 ## A Wonder that upgrades units
 
