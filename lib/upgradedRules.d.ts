@@ -19,18 +19,20 @@ export declare const loseImprovements: (
 ) => (unit: Unit) => void;
 /**
  * An effect: emits `unit:upgraded` with the unit, its old type, its new type and, when there is one, the upgrade's
- *  cause.
+ *  cause. Within one `upgradeUnit`, only the first such effect to run emits, so a registry with more than one (a set's
+ *  `upgradedRules` emit as well as `registerUpgradedEmit`'s) still announces each upgrade once.
  */
 export declare const emitUpgraded: (
   engine: Engine
 ) => (unit: Unit, from: typeof Unit, cause?: UpgradeCause) => void;
 /**
- * Registers the one `Upgraded` rule that emits `unit:upgraded`, as `id` (default `UPGRADED_EMIT_RULE`), unless
- *  `ruleRegistry` has one already (registered here, under any id, or a rule that has since replaced it by its id), so
- *  that a rule set and an add-on that both upgrade
- *  units can each ask for it and a unit is announced once. A rule set passes an id of its own to keep its rules under
- *  its own prefix. It runs at `Low` priority, after the `Upgraded` rules that change the unit (at the default
- *  priority), so a client hears of the unit as they leave it. Returns whether it registered the rule.
+ * Registers the one `Upgraded` rule that emits `unit:upgraded`, as `id` (default `UPGRADED_EMIT_RULE`), so that a rule
+ *  set and an add-on that both upgrade units can each ask for it and a unit is announced once. It doesn't register one
+ *  when `ruleRegistry` has had one before: one this registered, under any id, even if it has since been replaced (by
+ *  its id, or by a rule with none) or disabled; one from `upgradedRules`; or any rule with the id `id`, which the
+ *  registry would refuse as a duplicate and which is taken to be the set's own. A rule set passes an id of its own to
+ *  keep its rules under its own prefix. It runs at `Low` priority, after the `Upgraded` rules that change the unit (at
+ *  the default priority), so a client hears of the unit as they leave it. Returns whether it registered the rule.
  */
 export declare const registerUpgradedEmit: (
   ruleRegistry?: RuleRegistry,
@@ -50,7 +52,8 @@ export interface UpgradedRulesOptions {
   cause?: UpgradeCausePattern | UpgradeCauseFilter;
   /**
    * Whether to include `<prefix>/emit`, as base-unit-upgrade 0.1 always did. Pass `false` and call
-   *  `registerUpgradedEmit` instead, so that a unit is announced once however many packages upgrade units.
+   *  `registerUpgradedEmit` instead, which keeps the rules to one emitter. Either way a unit is announced once per
+   *  upgrade: `registerUpgradedEmit` counts this rule as the emitter, and two emitters in one upgrade emit once.
    */
   emit?: boolean;
   engine?: Engine;

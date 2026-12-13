@@ -241,4 +241,92 @@ describe('registerUpgradedEmit', (): void => {
     expect(events.length).to.equal(1);
     expect(told).to.deep.equal([false]);
   });
+
+  it('should count an emit rule from `upgradedRules` as the emitter, and announce an upgrade once either way (#3)', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      first = unitOf(Row3),
+      second = unitOf(Row3);
+
+    // A set using 0.1's default, then an add-on asking for the emitter: no second rule.
+    ruleRegistry.register(...upgradedRules('test:set', { engine }));
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(
+      ruleRegistry.get(Upgraded).map((rule: Upgraded) => rule.id())
+    ).to.deep.equal(['test:set/emit']);
+
+    upgradeUnit(first, Row6, undefined, { ruleRegistry });
+
+    // The other way round: the add-on first, then the set's default. Both rules are there, and one event goes.
+    const addOnFirst = new RuleRegistry();
+
+    expect(registerUpgradedEmit(addOnFirst, engine)).to.true;
+    addOnFirst.register(...upgradedRules('test:set', { engine }));
+    expect(addOnFirst.get(Upgraded).length).to.equal(2);
+
+    upgradeUnit(second, Row6, wonderCause(Workshop), {
+      ruleRegistry: addOnFirst,
+    });
+
+    expect(events).to.deep.equal([
+      [first, Row3, Row6],
+      [second, Row3, Row6, wonderCause(Workshop)],
+    ]);
+  });
+
+  it('should announce a unit upgraded twice in a row twice, and one upgraded inside another', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      unit = unitOf(Row3),
+      inner = unitOf(Row3);
+
+    registerUpgradedEmit(ruleRegistry, engine);
+    ruleRegistry.register(...upgradedRules('test:set', { engine }));
+    // An `Upgraded` rule that upgrades another unit while the first's rules run.
+    ruleRegistry.register(
+      new Upgraded(
+        'test:chain',
+        new Effect((upgraded: Unit): void => {
+          if (upgraded === unit && inner.sourceClass() === Row3) {
+            upgradeUnit(inner, Row6, undefined, { ruleRegistry });
+          }
+        })
+      )
+    );
+
+    upgradeUnit(unit, Row6, undefined, { ruleRegistry });
+    upgradeUnit(unit, Row7, undefined, { ruleRegistry });
+
+    // The set's emit rule runs at the default priority, before the chained upgrade, so the outer unit is told first.
+    expect(
+      events.map(([upgraded, ...types]) => [upgraded === unit, ...types])
+    ).to.deep.equal([
+      [true, Row3, Row6],
+      [false, Row3, Row6],
+      [true, Row6, Row7],
+    ]);
+  });
+
+  it("should leave a rule set's own rule with the id alone, rather than fail as a duplicate (#4)", (): void => {
+    const { engine, ruleRegistry } = setUp(),
+      own = new Upgraded(UPGRADED_EMIT_RULE, new Effect((): void => {}));
+
+    ruleRegistry.register(own);
+
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(ruleRegistry.get(Upgraded)).to.deep.equal([own]);
+  });
+
+  it('should add none after its emitter is replaced by a rule with no id, or another id (#5)', (): void => {
+    const { engine, ruleRegistry } = setUp();
+
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.true;
+
+    const [emitter] = ruleRegistry.get(Upgraded);
+
+    ruleRegistry.unregister(emitter);
+    ruleRegistry.register(new Upgraded(new Effect((): void => {})));
+
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(registerUpgradedEmit(ruleRegistry, engine, 'test:other')).to.false;
+    expect(ruleRegistry.get(Upgraded).length).to.equal(1);
+  });
 });

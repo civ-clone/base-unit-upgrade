@@ -119,6 +119,12 @@ with `(unit, from, to, cause)`, or `(unit, from, to)` when there is no cause, on
 The original tells a human player once per old type in each run; a client can group the events the same way. Pass
 `emit: false` to `upgradedRules` when using it.
 
+It registers nothing when the registry has had an emitter before: one it registered, even if that has since been
+replaced (by its id or by a rule with none) or disabled; `upgradedRules`' own `<prefix>/emit`; or any rule with the id
+asked for, which is taken to be the set's own. Should a registry still end up with two of these emit rules, say an
+add-on's and a set's 0.1-style `<prefix>/emit`, each upgrade through `upgradeUnit` is announced once, by the first to
+run.
+
 ## A Wonder that upgrades units
 
 `wonderUpgradeRules(Wonder, options)` (`lib/wonderUpgradeRules`) makes the three rules of a Wonder like Civilization
