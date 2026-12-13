@@ -26,7 +26,8 @@ export declare const emitUpgraded: (
 ) => (unit: Unit, from: typeof Unit, cause?: UpgradeCause) => void;
 /**
  * Registers the one `Upgraded` rule that emits `unit:upgraded`, as `id` (default `UPGRADED_EMIT_RULE`), unless
- *  `ruleRegistry` has one already (registered here, under any id), so that a rule set and an add-on that both upgrade
+ *  `ruleRegistry` has one already (registered here, under any id, or a rule that has since replaced it by its id), so
+ *  that a rule set and an add-on that both upgrade
  *  units can each ask for it and a unit is announced once. A rule set passes an id of its own to keep its rules under
  *  its own prefix. It runs at `Low` priority, after the `Upgraded` rules that change the unit (at the default
  *  priority), so a client hears of the unit as they leave it. Returns whether it registered the rule.

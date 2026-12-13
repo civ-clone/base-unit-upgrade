@@ -200,6 +200,14 @@ describe('registerUpgradedEmit', (): void => {
       [unit, Row3, Row6, cause],
       [other, Row3, Row6],
     ]);
+
+    // A rule set that replaces it by its id has replaced the emitter: asking again adds none.
+    ruleRegistry.replace(
+      UPGRADED_EMIT_RULE,
+      new Upgraded(UPGRADED_EMIT_RULE, new Effect((): void => {}))
+    );
+    expect(registerUpgradedEmit(ruleRegistry, engine)).to.false;
+    expect(ruleRegistry.get(Upgraded).length).to.equal(1);
   });
 
   it('should emit after the rules that change the unit, whichever was registered first', (): void => {

@@ -26,8 +26,10 @@ import Upgraded from './Rules/Upgraded';
 /** The id `registerUpgradedEmit` gives the one rule that emits `unit:upgraded`, unless it's given another. */
 export const UPGRADED_EMIT_RULE = 'base-unit-upgrade:unit/upgraded/emit';
 
-// The rules `registerUpgradedEmit` has made, so it can tell whether a registry has one, whatever its id.
-const emitters = new WeakSet<Upgraded>();
+// The rules `registerUpgradedEmit` has made, so it can tell whether a registry has one, whatever its id, and the id it
+//  gave each registry's, so that a rule that replaces it by id (`RuleRegistry#replace`) still counts as the emitter.
+const emitters = new WeakSet<Upgraded>(),
+  emitterIds = new WeakMap<RuleRegistry, string>();
 
 /** An effect: takes the unit's unit improvements of any of `Improvements` away. */
 export const loseImprovements =
@@ -65,7 +67,8 @@ export const emitUpgraded =
 
 /**
  * Registers the one `Upgraded` rule that emits `unit:upgraded`, as `id` (default `UPGRADED_EMIT_RULE`), unless
- *  `ruleRegistry` has one already (registered here, under any id), so that a rule set and an add-on that both upgrade
+ *  `ruleRegistry` has one already (registered here, under any id, or a rule that has since replaced it by its id), so
+ *  that a rule set and an add-on that both upgrade
  *  units can each ask for it and a unit is announced once. A rule set passes an id of its own to keep its rules under
  *  its own prefix. It runs at `Low` priority, after the `Upgraded` rules that change the unit (at the default
  *  priority), so a client hears of the unit as they leave it. Returns whether it registered the rule.
@@ -75,13 +78,20 @@ export const registerUpgradedEmit = (
   engine: Engine = engineInstance,
   id: string = UPGRADED_EMIT_RULE
 ): boolean => {
-  if (ruleRegistry.entries().some((rule): boolean => emitters.has(rule))) {
+  const registeredId = emitterIds.get(ruleRegistry);
+
+  if (
+    (registeredId !== undefined &&
+      ruleRegistry.getById(registeredId) !== null) ||
+    ruleRegistry.entries().some((rule): boolean => emitters.has(rule))
+  ) {
     return false;
   }
 
   const rule = new Upgraded(id, new Low(), new Effect(emitUpgraded(engine)));
 
   emitters.add(rule);
+  emitterIds.set(ruleRegistry, id);
   ruleRegistry.register(rule);
 
   return true;
