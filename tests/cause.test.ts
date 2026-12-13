@@ -467,4 +467,44 @@ describe('registerUpgradedEmit', (): void => {
     );
     expect(told).to.deep.equal([false, false, false]);
   });
+
+  it('should leave a unit upgraded but unannounced when a rule throws, and tell the rest when a listener throws', (): void => {
+    const { engine, events, ruleRegistry, unitOf } = setUp(),
+      broken = new RuleRegistry(),
+      unit = unitOf(Row3);
+
+    registerUpgradedEmit(broken, engine);
+    broken.register(
+      new Upgraded(
+        new Effect((): void => {
+          throw new Error('rule');
+        })
+      )
+    );
+
+    expect(() =>
+      upgradeUnit(unit, Row6, undefined, { ruleRegistry: broken })
+    ).to.throw('rule');
+    expect(unit).to.be.instanceOf(Row6);
+    expect(events).to.deep.equal([]);
+
+    // Two engines' emitters in one pass: the first engine's listener throws, and the second still hears.
+    const other = new Engine(),
+      heard: unknown[][] = [],
+      next = unitOf(Row3);
+
+    engine.on('unit:upgraded', (): void => {
+      throw new Error('listener');
+    });
+    other.on('unit:upgraded', (...args: unknown[]) => heard.push(args));
+    ruleRegistry.register(
+      ...upgradedRules('test:set', { engine }),
+      ...upgradedRules('test:mirror', { engine: other })
+    );
+
+    expect(() => upgradeUnit(next, Row6, undefined, { ruleRegistry })).to.throw(
+      'listener'
+    );
+    expect(heard).to.deep.equal([[next, Row3, Row6]]);
+  });
 });

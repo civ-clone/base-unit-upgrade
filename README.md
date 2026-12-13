@@ -121,12 +121,20 @@ The original tells a human player once per old type in each run; a client can gr
 
 It registers nothing when the registry has an emitter now: one it registered, or a rule that has replaced it by its
 id; `upgradedRules`' own `<prefix>/emit`; or any rule with the id asked for, which is taken to be the set's own. A
-registry whose emitter was unregistered gets a new one, so to silence it, replace it by its id or disable it.
+registry whose emitter was unregistered gets a new one, so to silence it, replace it with a rule that keeps its id, or
+disable it. A replacement with no id (`RuleRegistry#replace` allows one) or another id doesn't count, and the next call
+brings the emitter back: it only knows what the registry holds now, so that a registry that drops its rules and asks
+again isn't left silent (#5 has the trade-off).
 
 Within `upgradeUnit`, the emit rules don't send the event themselves: it goes once all the `Upgraded` rules for the
 unit have run, so a client hears of the unit as every rule left it. It goes once per unit and engine, however many emit
 rules asked (an add-on's and a set's 0.1-style `<prefix>/emit`, say), and a unit whose rules run inside another's
 upgrade is announced too. Outside `upgradeUnit`, an emit rule sends it at once, as 0.1 did.
+
+If an `Upgraded` rule throws, `upgradeUnit` throws and nothing is announced for that unit, but the unit stays upgraded:
+its type has changed before the rules run. If a listener throws while the announcements are sent, the rest are still
+sent and the first error is thrown afterwards. Which upgrades are in progress is kept in the module, so every package
+that upgrades units has to share one copy of base-unit-upgrade (as `civ duplicates` checks in web-renderer).
 
 ## A Wonder that upgrades units
 

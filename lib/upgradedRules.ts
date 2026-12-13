@@ -72,8 +72,8 @@ export const emitUpgraded =
  *  set and an add-on that both upgrade units can each ask for it and a unit is announced once. It registers none when
  *  `ruleRegistry` has an emitter now: one this registered, under any id; a rule that has replaced it by its id; one
  *  from `upgradedRules`; or any rule with the id `id`, which the registry would refuse as a duplicate and which is
- *  taken to be the set's own. A registry whose emitter was unregistered gets a new one. To silence it, replace it by
- *  its id or disable it. A rule set passes an id of its own to keep its rules under its own prefix. It runs at `Low`
+ *  taken to be the set's own. A registry whose emitter was unregistered gets a new one. To silence it, replace it with
+ *  a rule that keeps its id, or disable it: a replacement with no id or another id doesn't count (#5). A rule set passes an id of its own to keep its rules under its own prefix. It runs at `Low`
  *  priority. Returns whether it registered the rule.
  */
 export const registerUpgradedEmit = (

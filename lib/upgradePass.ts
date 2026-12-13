@@ -65,7 +65,7 @@ export const announce = (
 
 /**
  * Runs `run` as a pass of its own, then sends what its emit rules asked for, in the order they asked. Nothing is sent
- *  if `run` throws.
+ *  if `run` throws. If a listener throws, the rest are still sent and the first error is thrown after.
  */
 export const inPass = <T>(run: () => T): T => {
   const pass: Announcement[] = [];
@@ -80,7 +80,20 @@ export const inPass = <T>(run: () => T): T => {
     passes.pop();
   }
 
-  pass.forEach((announcement) => emitNow(...announcement));
+  // A listener that throws doesn't stop the rest being told: the first error is thrown once they all have been.
+  const errors: unknown[] = [];
+
+  pass.forEach((announcement) => {
+    try {
+      emitNow(...announcement);
+    } catch (error) {
+      errors.push(error);
+    }
+  });
+
+  if (errors.length > 0) {
+    throw errors[0];
+  }
 
   return result;
 };

@@ -22,6 +22,6 @@ export declare const announce: (
 ) => boolean;
 /**
  * Runs `run` as a pass of its own, then sends what its emit rules asked for, in the order they asked. Nothing is sent
- *  if `run` throws.
+ *  if `run` throws. If a listener throws, the rest are still sent and the first error is thrown after.
  */
 export declare const inPass: <T>(run: () => T) => T;
