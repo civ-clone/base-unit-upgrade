@@ -1,6 +1,6 @@
 {
   "name": "@civ-clone/base-unit-upgrade",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Upgrading units to a newer type: the upgrade path, the act of upgrading, the Upgraded rules with their cause, and the rules a Wonder that upgrades units is made of.",
   "repository": "git@github.com:civ-clone/base-unit-upgrade.git",
   "keywords": [
