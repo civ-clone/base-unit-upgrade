@@ -1,7 +1,8 @@
 # base-unit-upgrade
 
-Upgrading units to a newer type with the same role, all at once: which type a unit becomes, the helper that upgrades
-every eligible unit of a player's, and the `Upgraded` rules that say what an upgrade takes away and tell the client.
+Upgrading units to a newer type: which type a unit becomes (the `UpgradeTarget` rules, or a rule set's unit table),
+upgrading one unit or every eligible unit of a player's, the `Upgraded` rules that say what an upgrade takes away and
+tell the client, with the upgrade's cause, and the rules a Wonder that upgrades units is made of.
 
 A library: no `main` and no `index`, so installing it registers nothing and changes no game. A rule set imports what it
 needs from `lib/`.
@@ -38,11 +39,29 @@ call, as in the original.
 player has it, whatever makes their type obsolete. Civilization II gives defensive units weaker than its defence-3
 gunpowder unit that gunpowder unit's advance, so the oldest defenders skip their intermediate type.
 
+## The `UpgradeTarget` rules
+
+`UpgradeTarget` (`lib/Rules/UpgradeTarget`) answers `(unit) => type | null`: what the unit would become if it were
+upgraded now. `upgradeTargetOf(unit, ruleRegistry)` (`lib/upgradeTargets`) gives the first answer, by priority, that
+isn't `null`. It's the one question for anything that upgrades a unit, or says what a unit upgrades to. Two builders
+make the rule:
+
+- `tableTargets(id, options)` answers as `upgradeTarget` does, from a rule set's unit table.
+- `replacedByTargets(id, { hasAdvance, requirementRegistry, accept })` answers from the game's requirement entries. A
+  unit whose type is obsolete for its player (an `obsoletedBy` entry its player's advances meet) becomes the first type
+  its `replacedBy` entries name whose `requires` entries its player's advances meet. Only advances are weighed: an
+  `obsoletedBy` entry that needs anything else never counts as met, and a `requires` target that isn't an advance
+  (where the unit is built) never stops it. `accept(unit, Target)` narrows the path, to the same role say.
+
 ## Upgrading
+
+`upgradeUnit(unit, Target, cause, registries)` upgrades one unit: `changeType`, then the `Upgraded` rules with
+`(unit, from, cause)`. It returns `[unit, from, to]`. Whether the unit may be upgraded, and what that costs, is the
+caller's business.
 
 `upgradeUnits(player, options)` upgrades every unit of `player`'s that has a target, one step each, in the order
 `unitRegistry` holds them, and returns `[unit, from, to]` for each. For each unit it calls `changeType`, then runs the
-`Upgraded` rules with `(unit, from)`.
+`Upgraded` rules with `(unit, from, cause)`, where `cause` is `options.cause`.
 
 When to call it is up to the rule set. The original calls it for the holder of its upgrading wonder after each advance
 the holder discovers, when the wonder is completed, and for the new owner when the wonder's city is captured.
@@ -53,19 +72,21 @@ the holder discovers, when the wonder is completed, and for the new owner when t
 nothing else. The unit stays the same object, as a transferred unit does (`Unit#transfer`), so everything about it and
 everything that points at it stays valid:
 
-- its id, square, owner and home city;
+- its id, tile, owner and home city;
 - its damage, in hit points lost (the original keeps it as it is);
 - its orders and busy state, so a fortified unit stays fortified;
 - its unit improvements, its cargo, its pending effects.
 
 Its class is read from the object whenever it's saved, so a save follows. **A client doesn't learn of the change by
-itself:** nothing re-sends the unit, so a client must handle `unit:upgraded` (the unit and its square).
+itself:** nothing re-sends the unit, so a client must handle `unit:upgraded` (the unit and its tile).
 
 **Transports:** no constructor runs, so neither do the new type's field initialisers. The only ones a unit type has today
 are core-unit-transport's `Transport(Base)` mixin's two registries. A unit that becomes a transport gets
 `transportRegistry` and `transportRuleRegistry` (options of `changeType` and `upgradeUnits`; default the same instances
 the mixin's fields default to). After a load a game injects its own, so a rule set passes the game's registries. A
-unit that stops being a transport loses the two fields, which would otherwise be saved.
+unit that stops being a transport loses the two fields, which would otherwise be saved. A unit type that declares any
+other instance field would be left without it, so such a type needs handling in `changeType` before units can be
+upgraded to it.
 
 **Moves:** the original keeps the moves *spent* this turn, so the unit has its new type's movement less what it had
 already spent, and never less than 0.
@@ -76,22 +97,60 @@ effects pointing at the old unit.
 
 ## The `Upgraded` rules
 
-`Upgraded` (`lib/Rules/Upgraded`) runs with `(unit, from)` once the unit is its new type. `upgradedRules(prefix,
-options)` builds them, in this order:
+`Upgraded` (`lib/Rules/Upgraded`) runs with `(unit, from, cause)` once the unit is its new type.
+
+**The cause** (`lib/UpgradeCause`) says why: `{ kind: 'wonder', Wonder }` (`wonderCause(Wonder)`) or
+`{ kind: 'paid', cost }`. A plugin adds a kind of its own by declaration merging on `UpgradeCauseMap`. A caller that
+gives none (as 0.1's did) gives `undefined`, and a rule written for 0.1, with two arguments, works as it did.
+
+`upgradedRules(prefix, options)` builds them, in this order:
 
 1. `<prefix>/lose-improvements` takes away the unit improvements of `loses`. The original clears the veteran flag and
-   nothing else, so Civilization II passes its veteran improvement. Left out when `loses` is empty.
-2. `<prefix>/emit` emits `unit:upgraded` with `(unit, from, to)`, one event per unit, for a client's notice. The
-   original tells a human player once per old type in each run; a client can group the events the same way.
+   nothing else, so Civilization II passes its veteran improvement. Left out when `loses` is empty. With `cause` (a
+   pattern such as `{ kind: 'wonder', Wonder: LeonardosWorkshop }`, or a filter), only upgrades of that cause lose
+   them, so a paid upgrade in the same game keeps its veteran status.
+2. `<prefix>/emit` emits `unit:upgraded`, as 0.1 did. Left out with `emit: false`.
+
+**One emitter.** `registerUpgradedEmit(ruleRegistry, engine, id)` registers the rule that emits `unit:upgraded`
+unless the registry has it already, under whatever id, so a rule set and an add-on that both upgrade units each call it
+and a unit is announced once. The first to call it names it: `id` defaults to `base-unit-upgrade:unit/upgraded/emit`
+(`UPGRADED_EMIT_RULE`), and a rule set passes its own to keep its rules under its prefix. It runs at `Low` priority, after the rules that change the unit. It emits `unit:upgraded`
+with `(unit, from, to, cause)`, or `(unit, from, to)` when there is no cause, one event per unit, for a client's notice.
+The original tells a human player once per old type in each run; a client can group the events the same way. Pass
+`emit: false` to `upgradedRules` when using it.
+
+## A Wonder that upgrades units
+
+`wonderUpgradeRules(Wonder, options)` (`lib/wonderUpgradeRules`) makes the three rules of a Wonder like Civilization
+II's Leonardo's Workshop, each returned on its own so a rule set registers each where its order needs it:
+
+- `advance`, a `Complete` rule: after each advance its holder is given, however they got it.
+- `built`, a `BuildingComplete` rule: when it is completed.
+- `captured`, a `Captured` rule: for the captor, when its city is taken. With `waitForRule`, the id of a `Captured`
+  rule that gives the captor an advance later (one their client chooses), the pass waits for that advance and runs
+  straight after its own, so a unit can go two steps.
+
+Each runs `wonderUpgrade(Wonder, options)`: while the holder has the Wonder and it still works (base-wonder's
+`playerOwnsWonder`), `upgradeUnits` with the cause `{ kind: 'wonder', Wonder }`. `advanceUpgradeRule`,
+`builtUpgradeRule` and `capturedUpgradeRule` build them one at a time, sharing an `upgradeWait()`.
 
 ```ts
 import { rolesIn, weakerUnitsOfRole } from '@civ-clone/base-unit-upgrade/lib/upgradeTarget';
 import upgradeUnits from '@civ-clone/base-unit-upgrade/lib/upgradeUnits';
-import upgradedRules from '@civ-clone/base-unit-upgrade/lib/upgradedRules';
+import { wonderCause } from '@civ-clone/base-unit-upgrade/lib/UpgradeCause';
+import upgradedRules, { registerUpgradedEmit } from '@civ-clone/base-unit-upgrade/lib/upgradedRules';
 
-ruleRegistry.register(...upgradedRules('civ2-wonder:unit/upgraded', { loses: [Veteran] }));
+ruleRegistry.register(
+  ...upgradedRules('civ2-wonder:unit/upgraded', {
+    loses: [Veteran],
+    cause: { kind: 'wonder', Wonder: LeonardosWorkshop },
+    emit: false,
+  })
+);
+registerUpgradedEmit(ruleRegistry, engine, 'civ2-wonder:unit/upgraded/emit');
 
 upgradeUnits(player, {
+  cause: wonderCause(LeonardosWorkshop),
   types,
   prerequisite,
   obsoletedBy,
@@ -105,5 +164,6 @@ upgradeUnits(player, {
 ## Tests
 
 `tests/upgradeTarget.test.ts` checks the choice against Civilization II's unit table (`RULES.TXT` `@UNITS` rows, as
-civ2-unit holds them), `tests/upgradeUnits.test.ts` what an upgrade keeps and loses, and `tests/save.test.ts` that an
-upgraded unit saves and loads as its new type.
+civ2-unit holds them), `tests/upgradeTargets.test.ts` the `UpgradeTarget` rules, `tests/upgradeUnits.test.ts` what an
+upgrade keeps and loses, `tests/cause.test.ts` the cause and the one emitter, `tests/wonderUpgradeRules.test.ts` a
+Wonder's three rules, and `tests/save.test.ts` that an upgraded unit saves and loads as its new type.
