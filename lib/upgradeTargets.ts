@@ -22,21 +22,27 @@ import Effect from '@civ-clone/core-rule/Effect';
 import Player from '@civ-clone/core-player/Player';
 import Unit from '@civ-clone/core-unit/Unit';
 import UpgradeTarget from './Rules/UpgradeTarget';
+import { mayUpgrade } from './mayUpgrade';
 
 /**
  * The type `unit` would become if it were upgraded now: the first answer of the `UpgradeTarget` rules, by priority,
- *  that isn't `null`. `null` when none answers.
+ *  that isn't `null`. `null` when none answers, or when an `UpgradeAllowed` rule refuses that one (`mayUpgrade`).
  */
 export const upgradeTargetOf = (
   unit: Unit,
   ruleRegistry: RuleRegistry = ruleRegistryInstance
-): UnitType | null =>
-  ruleRegistry
+): UnitType | null => {
+  const Target = ruleRegistry
     .process(UpgradeTarget, unit)
     .find(
       (Target: UnitType | null | void): Target is UnitType =>
         typeof Target === 'function'
-    ) ?? null;
+    );
+
+  return Target !== undefined && mayUpgrade(unit, Target, ruleRegistry)
+    ? Target
+    : null;
+};
 
 /** An `UpgradeTarget` rule that answers from a rule set's unit table, as `upgradeTarget` does. */
 export const tableTargets = (

@@ -53,6 +53,13 @@ make the rule:
   `obsoletedBy` entry that needs anything else never counts as met, and a `requires` target that isn't an advance
   (where the unit is built) never stops it. `accept(unit, Target)` narrows the path, to the same role say.
 
+### Refusing an upgrade
+
+An `UpgradeAllowed` rule (`lib/Rules/UpgradeAllowed`) answers `(unit, Target) => boolean`: whether `unit` may become
+`Target` as things stand, such as whether its player has what one needs. One `false` stops it, and the unit has no
+target: the next answer isn't tried. `mayUpgrade(unit, Target, ruleRegistry)` (`lib/mayUpgrade`) asks them.
+`upgradeTargetOf` and `upgradeUnits` ask already. Anything that works out a target another way should ask too.
+
 ## Upgrading
 
 `upgradeUnit(unit, Target, cause, registries)` upgrades one unit: `changeType`, then the `Upgraded` rules with
