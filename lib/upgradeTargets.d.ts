@@ -6,7 +6,7 @@ import Unit from '@civ-clone/core-unit/Unit';
 import UpgradeTarget from './Rules/UpgradeTarget';
 /**
  * The type `unit` would become if it were upgraded now: the first answer of the `UpgradeTarget` rules, by priority,
- *  that isn't `null`. `null` when none answers.
+ *  that isn't `null`. `null` when none answers, or when an `UpgradeAllowed` rule refuses that one (`mayUpgrade`).
  */
 export declare const upgradeTargetOf: (
   unit: Unit,

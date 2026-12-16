@@ -63,7 +63,7 @@ export interface UpgradeUnitsOptions
   cause?: UpgradeCause;
 }
 /**
- * Upgrades every unit of `player`'s that has a target (`upgradeTarget`), one step each, all at once, in the order
+ * Upgrades every unit of `player`'s that has a target (`upgradeTarget`) it may become (`mayUpgrade`), one step each, all at once, in the order
  *  `unitRegistry` holds them (OpenCiv2 `civ_leonardo_upgrade` walks the whole unit table). Each unit is upgraded with
  *  `upgradeUnit`, so the `Upgraded` rules run for it with `cause`. Returns what was upgraded, in order.
  *

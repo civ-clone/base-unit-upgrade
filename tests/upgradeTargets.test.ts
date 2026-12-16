@@ -28,6 +28,7 @@ import RequirementRegistry from '@civ-clone/core-requirement/RequirementRegistry
 import RuleRegistry from '@civ-clone/core-rule/RuleRegistry';
 import Tile from '@civ-clone/core-world/Tile';
 import Unit from '@civ-clone/core-unit/Unit';
+import UpgradeAllowed from '../lib/Rules/UpgradeAllowed';
 import UpgradeTarget from '../lib/Rules/UpgradeTarget';
 import { expect } from 'chai';
 import { upgradeTarget } from '../lib/upgradeTarget';
@@ -47,6 +48,27 @@ describe('UpgradeTarget', (): void => {
     ruleRegistry.register(new UpgradeTarget(new Effect((): null => null)));
 
     expect(upgradeTargetOf(unitOf(Row3, ruleRegistry), ruleRegistry)).to.null;
+  });
+
+  it('should answer null, and no other type, when a rule refuses the first', (): void => {
+    const ruleRegistry = new RuleRegistry(),
+      unit = unitOf(Row3, ruleRegistry);
+
+    ruleRegistry.register(
+      new UpgradeTarget(new High(), new Effect((): typeof Unit => Row6)),
+      new UpgradeTarget(new Effect((): typeof Unit => Row7)),
+      new UpgradeAllowed(new Effect((): boolean => true))
+    );
+
+    expect(upgradeTargetOf(unit, ruleRegistry)).to.equal(Row6);
+
+    ruleRegistry.register(
+      new UpgradeAllowed(
+        new Effect((_: Unit, Target: typeof Unit): boolean => Target !== Row6)
+      )
+    );
+
+    expect(upgradeTargetOf(unit, ruleRegistry)).to.null;
   });
 
   it('should answer the first type by priority, passing over nulls', (): void => {
