@@ -24,6 +24,7 @@ import Unit from '@civ-clone/core-unit/Unit';
 import UnitImprovement from '@civ-clone/core-unit-improvement/UnitImprovement';
 import UnitImprovementRegistry from '@civ-clone/core-unit-improvement/UnitImprovementRegistry';
 import UnitRegistry from '@civ-clone/core-unit/UnitRegistry';
+import UpgradeAllowed from '../lib/Rules/UpgradeAllowed';
 import Upgraded from '../lib/Rules/Upgraded';
 import { Yield as YieldRule } from '@civ-clone/core-unit/Rules/Yield';
 import YieldValue from '@civ-clone/core-yield/Yield';
@@ -134,6 +135,27 @@ describe('upgradeUnits', (): void => {
     expect(events.length).to.equal(2);
     expect(events[0][0] === first).to.true;
     expect(events[0].slice(1)).to.deep.equal([Row3, Row6]);
+  });
+
+  it('should ask of each unit whether it may, once those before it have changed', (): void => {
+    const { player, ruleRegistry, unitOf, upgrade } = setUp(),
+      units = [unitOf(Row3), unitOf(Row3), unitOf(Row3)];
+
+    known.set(player, new Set([Advance29]));
+    // Room for one.
+    ruleRegistry.register(
+      new UpgradeAllowed(
+        new Effect(
+          (_: Unit, Target: typeof Unit): boolean =>
+            !units.some((unit) => unit instanceof Target)
+        )
+      )
+    );
+
+    expect(upgrade().map(([unit]) => unit === units[0])).to.deep.equal([true]);
+    expect(
+      units.map((unit) => unit.sourceClass<typeof Unit>().name)
+    ).to.deep.equal(['Row6', 'Row3', 'Row3']);
   });
 
   it('should go one step a call, as each advance calls it again', (): void => {
